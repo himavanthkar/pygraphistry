@@ -36,7 +36,7 @@ import pandas as pd
 import pytest
 
 import graphistry
-from graphistry import e_undirected, is_in, n
+from graphistry import e_forward, e_reverse, e_undirected, is_in, n
 
 try:
     import polars as pl
@@ -406,6 +406,32 @@ def test_undirected_window_needs_to_reach_the_other_seed(engine, window, k, ends
     wavefront = g.hop(nodes=seeds, direction="undirected", return_as_wave_front=True, engine=engine, **window)
     assert node_ids(wavefront) == ends
     out = g.gfql([n({"id": is_in([0, k])}), e_undirected(**window), n(name="end")], engine=engine)._nodes
+    out = out if engine == "pandas" else out.to_pandas()
+    assert sorted(out.loc[out["end"].astype(bool), "id"].tolist()) == ends
+
+
+# A window from 0 holds the walk of no edges, so a start node that touches a retained edge is an
+# end node too. On the path 0-1-2 from node 1, with and without the longer walks.
+@pytest.mark.parametrize("engine", ENGINES + [pytest.param("cudf", marks=cudf_only)])
+@pytest.mark.parametrize("make_edge,ends", [
+    (e_forward, [1, 2]), (e_reverse, [0, 1]), (e_undirected, [0, 1, 2]),
+], ids=["forward", "reverse", "undirected"])
+@pytest.mark.parametrize("max_hops", [1, 2, 3])
+def test_window_from_zero_keeps_the_start_node(engine, make_edge, ends, max_hops):
+    ndf = pd.DataFrame({"id": [0, 1, 2]})
+    edf = pd.DataFrame({"s": [0, 1], "d": [1, 2]})
+    seeds = ndf[ndf["id"] == 1]
+    if engine == "polars":
+        ndf, edf, seeds = pl.from_pandas(ndf), pl.from_pandas(edf), pl.from_pandas(seeds)
+    if engine == "cudf":
+        import cudf
+        ndf, edf, seeds = cudf.from_pandas(ndf), cudf.from_pandas(edf), cudf.from_pandas(seeds)
+    g = graphistry.nodes(ndf, "id").edges(edf, "s", "d")
+    step = make_edge(min_hops=0, max_hops=max_hops)
+    wavefront = g.hop(nodes=seeds, min_hops=0, max_hops=max_hops, direction=step.direction,
+                      return_as_wave_front=True, engine=engine)
+    assert node_ids(wavefront) == ends
+    out = g.gfql([n({"id": 1}), step, n(name="end")], engine=engine)._nodes
     out = out if engine == "pandas" else out.to_pandas()
     assert sorted(out.loc[out["end"].astype(bool), "id"].tolist()) == ends
 
