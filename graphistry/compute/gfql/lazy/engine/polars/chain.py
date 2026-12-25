@@ -577,8 +577,8 @@ def _apply_node_names(out: "pl.LazyFrame", g: "_LazyShim",
                 in_window = hop.is_not_null() & (hop >= min_hop)
                 if max_hop is not None:
                     in_window = in_window & (hop <= max_hop)
-                if min_hop == 1 and prev_op.output_max_hops is None:
-                    # No distance: a start node, which an undirected hop returns only when reached again.
+                if min_hop <= 1 and prev_op.output_max_hops is None:
+                    # No distance: a start node, which the hop returns only when the window holds a walk back to it.
                     in_window = in_window | hop.is_null()
                 named = named.join(
                     g_step._nodes.filter(in_window).select(pl.col(node_col)),

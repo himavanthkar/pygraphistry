@@ -186,7 +186,7 @@ def hop_polars(
 
     # Resolves BEFORE _unsupported so contradictions raise; import is function-local (cycle).
     from graphistry.compute.hop import resolve_hop_bounds
-    resolved_max_hops, _resolved_min_hops, _out_min, _out_max = resolve_hop_bounds(
+    resolved_max_hops, resolved_min_hops, _out_min, _out_max = resolve_hop_bounds(
         hops, min_hops, max_hops, output_min_hops, output_max_hops, to_fixed_point)
 
     _unsupported(
@@ -325,7 +325,7 @@ def hop_polars(
         needed_lf = (dest_lf if return_as_wave_front else pl.concat(
             [hop_edges_lf.select(pl.col(FROM).alias(NID)), dest_lf],
             how="vertical_relaxed").unique(subset=[NID]))
-        if not (return_as_wave_front and nodes is not None):
+        if not (return_as_wave_front and nodes is not None and resolved_min_hops != 0):
             endpoints_lf = endpoint_ids(out_edges_lf, src, dst, NID, node_dtype).unique(subset=[NID])
             needed_lf = pl.concat([needed_lf, endpoints_lf], how="vertical_relaxed").unique(subset=[NID])
         out_nodes_lf = all_nodes.lazy().join(needed_lf.rename({NID: node_col}), on=node_col, how="semi")
@@ -543,7 +543,7 @@ def hop_polars(
         out_edges = out_edges.drop(EID)
 
     # Same rule as the pandas/cuDF hop (seed_rediscovery): keep a seed only on edge-disjoint reach.
-    if (direction == "undirected" and return_as_wave_front and nodes is not None
+    if (direction == "undirected" and return_as_wave_front and nodes is not None and resolved_min_hops != 0
             and not (not to_fixed_point and resolved_max_hops is not None
                      and resolved_max_hops <= 1)):
         from .seed_rediscovery import rediscovered_seed_ids
@@ -556,7 +556,7 @@ def hop_polars(
 
     # Final node set: reached ∪ (edge endpoints, unless wavefront-with-seeds).
     needed = visited_nodes
-    materialize_endpoints = not (return_as_wave_front and nodes is not None)
+    materialize_endpoints = not (return_as_wave_front and nodes is not None and resolved_min_hops != 0)
     if out_edges.height > 0 and materialize_endpoints:
         endpoints = endpoint_ids(out_edges, src, dst, NID, node_dtype).unique(subset=[NID])
         needed = pl.concat([needed, endpoints], how="vertical_relaxed").unique(subset=[NID])
