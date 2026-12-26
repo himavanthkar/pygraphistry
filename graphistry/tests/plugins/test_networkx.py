@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 import graphistry
+from graphistry import e_forward, n
 from graphistry.compute.exceptions import GFQLValidationError
 from graphistry.compute.gfql.cypher.procedures.networkx import (
     NETWORKX_PROCEDURES,
@@ -392,3 +393,25 @@ def test_compute_networkx_edge_output_named_self():
     pd.testing.assert_frame_equal(result._edges.drop(columns=["self"]), edges)
     assert result._edges["self"].tolist() == pytest.approx([1 / 3] * 3)
     assert "self" not in edges.columns
+
+
+@pytest.mark.parametrize("ids", [[1, 2], ["a", "b"], []], ids=["numbers", "text", "empty"])
+@pytest.mark.parametrize("kind", ["Graph", "DiGraph", "MultiGraph", "MultiDiGraph"])
+def test_from_networkx_without_edges_has_the_endpoint_columns(kind, ids):
+    native = getattr(nx, kind)()
+    native.add_nodes_from(ids)
+    graph = graphistry.bind().from_networkx(native)
+    assert list(graph._edges.columns) == [graph._source, graph._destination]
+    assert list(graph._nodes.columns) == [graph._node]
+    assert graph._nodes[graph._node].tolist() == ids
+    assert len(graph.gfql([n(), e_forward(), n()])._nodes) == 0
+    assert len(graph.gfql("MATCH (a)-[r]->(b) RETURN a")._nodes) == 0
+    assert graph.get_degrees()._nodes["degree"].tolist() == [0] * len(ids)
+
+
+def test_from_networkx_without_edges_uses_the_bound_names():
+    native = nx.Graph()
+    native.add_node("a", color="red")
+    graph = graphistry.bind(source="from", destination="to", node="name").from_networkx(native)
+    assert list(graph._edges.columns) == ["from", "to"]
+    assert graph._nodes.to_dict("records") == [{"name": "a", "color": "red"}]
