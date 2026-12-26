@@ -2834,6 +2834,11 @@ class PlotterBase(Plottable):
         self._node = self._node or PlotterBase._defaultNodeId
         nodes = pd.DataFrame(get_nodelist())
         edges = pd.DataFrame(get_edgelist())
+        # pandas makes a table without columns from no rows at all
+        if len(nodes) == 0:
+            nodes = pd.DataFrame({self._node: []}, dtype='object')
+        if len(edges) == 0:
+            edges = pd.DataFrame({src: nodes[self._node].iloc[:0], dst: nodes[self._node].iloc[:0]})
 
         if node_clash and node_stash is not None:
             prop_name = _property_names([self._node], [str(c) for c in nodes.columns], [])[self._node]
