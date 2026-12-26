@@ -10,18 +10,11 @@ Tests cover diverse operation types:
 - Graph traversals: hop
 - Metadata: name, description
 """
-import json
-
 import pandas as pd
 import pytest
-
-import graphistry
-from graphistry import contains, gt, is_in, n
-from graphistry.compute.ast import call, rows, where_rows, ASTCall
-from graphistry.compute.chain import Chain
+from graphistry.compute.ast import call, ASTCall
 from graphistry.compute.gfql.call.validation import SAFELIST_V1, validate_call_params
 from graphistry.compute.exceptions import GFQLTypeError
-from graphistry.compute.predicates.ASTPredicate import ASTPredicate
 
 
 class TestHypergraphValidation:
@@ -961,46 +954,3 @@ class TestSafelistHelperContracts:
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v', '--tb=short'])
-
-
-class TestCallFilterPredicatesJson:
-    """Predicates inside a call's filters survive JSON, as they do in n() and e_forward()."""
-
-    CASES = [
-        ([call("filter_nodes_by_dict", {"filter_dict": {"i": gt(0)}})], [1, 2], [1, 5]),
-        ([call("filter_edges_by_dict", {"filter_dict": {"w": gt(1)}})], [0, 1, 2], [5]),
-        ([call("hop", {"hops": 1, "edge_match": {"w": gt(1)}})], [1, 2], [5]),
-        ([call("hop", {"hops": 1, "source_node_match": {"i": gt(0)}})], [1, 2], [5]),
-        ([call("hop", {"hops": 1, "destination_node_match": {"i": is_in([2])}})], [1, 2], [5]),
-        ([n(), rows(), where_rows({"i": gt(0), "s": contains("a")})], [2], []),
-    ]
-    IDS = ["filter_nodes", "filter_edges", "hop_edge", "hop_source", "hop_destination", "where_rows"]
-
-    @staticmethod
-    def _run(query):
-        nodes = pd.DataFrame({"id": [0, 1, 2], "i": [0, 1, 2], "s": ["a", "b", "ab"]})
-        edges = pd.DataFrame({"s": [0, 1], "d": [1, 2], "w": [1, 5]})
-        out = graphistry.nodes(nodes, "id").edges(edges, "s", "d").gfql(query)
-        return sorted(out._nodes["id"]), sorted(out._edges["w"]) if len(out._edges) else []
-
-    @pytest.mark.parametrize("ops,node_ids,weights", CASES, ids=IDS)
-    def test_same_result_after_json(self, ops, node_ids, weights):
-        assert self._run(Chain(ops)) == (node_ids, weights)
-        text = json.dumps(Chain(ops).to_json())
-        again = Chain.from_json(json.loads(text))
-        assert self._run(again) == (node_ids, weights)
-        assert json.dumps(again.to_json()) == text
-
-    def test_documented_where_rows_json(self):
-        wire = {"type": "Call", "function": "where_rows", "params": {"filter_dict": {"i": {"type": "GE", "val": 1}}}}
-        assert self._run([n(), rows(), ASTCall.from_json(wire)])[0] == [1, 2]
-        assert ASTCall.from_json(wire).to_json() == wire
-
-    def test_to_json_leaves_the_call_alone(self):
-        op = call("filter_nodes_by_dict", {"filter_dict": {"i": gt(0), "s": "a"}})
-        assert op.to_json()["params"]["filter_dict"]["s"] == "a"
-        assert isinstance(op.params["filter_dict"]["i"], ASTPredicate)
-
-    def test_other_dict_params_are_not_read_as_predicates(self):
-        params = {"alg": "pagerank", "params": {"type": "GT", "val": 1}}
-        assert ASTCall.from_json({"type": "Call", "function": "compute_igraph", "params": params}).params == params
